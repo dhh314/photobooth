@@ -5,10 +5,15 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>크리스마스 포토부스</title>
 
-  <!-- 글씨체: Pinyon Script(간판 필기체), Playfair Display(빈티지 세리프) -->
+  <!-- 글씨체
+       Pinyon Script: 부스 간판 필기체
+       Anton: 카드의 큰 MERRY, 스크랩북 세로 문구
+       Great Vibes: 카드의 Christmas 필기체
+       Caveat: 스크랩북 손글씨
+       Special Elite: 스크랩북 타자기 글씨 -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Pinyon+Script&family=Playfair+Display:wght@400;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Anton&family=Caveat:wght@700&family=Great+Vibes&family=Pinyon+Script&family=Special+Elite&display=swap" rel="stylesheet">
 
   <link rel="stylesheet" href="style.css">
 </head>
@@ -16,32 +21,19 @@
   <!-- 눈 내리는 효과 (화면 전체, 맨 뒤) -->
   <canvas id="snow"></canvas>
 
-  <div class="page">
-
-    <!-- ===== 왼쪽: 나무 포토부스 ===== -->
-    <main class="booth">
+  <!-- ==================== 화면 1: 부스 입구 ==================== -->
+  <section id="entryScreen" class="screen">
+    <div class="booth">
       <div class="booth-sign">Photobooth</div>
 
-      <!-- 반짝이는 전구 -->
       <div class="bulbs">
         <span></span><span></span><span></span><span></span><span></span>
         <span></span><span></span><span></span><span></span>
       </div>
 
       <div class="booth-inside">
-        <div class="stage">
-          <div class="camera-wrap">
-            <video id="camera" autoplay playsinline muted></video>
-            <div id="countdown"></div>
-
-            <!-- 카메라를 못 켰을 때 안내 (처음엔 숨김) -->
-            <div id="cameraMsg" class="camera-msg hidden">
-              <p id="cameraMsgText"></p>
-              <button id="retryBtn" class="retry-btn">다시 시도</button>
-            </div>
-          </div>
-
-          <!-- 시작 화면: 빨간 커튼 (누르면 열림) -->
+        <div class="booth-window">
+          <!-- 빨간 커튼 (누르면 열리고 촬영 화면으로) -->
           <div id="curtain" class="curtain">
             <div class="curtain-left"></div>
             <div class="curtain-right"></div>
@@ -49,39 +41,83 @@
             <p class="enter-hint">버튼을 누르면 커튼이 열려요</p>
           </div>
         </div>
-        <div class="checker"></div>   <!-- 체크무늬 바닥 -->
+        <div class="checker"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== 화면 2: 촬영 ==================== -->
+  <section id="shootScreen" class="screen hidden">
+    <div class="shoot-layout">
+
+      <div class="shoot-main">
+        <h1 class="shoot-title">Photobooth</h1>
+        <p class="shoot-sub">3초 카운트다운 후 4번 찍혀요 · 얼굴을 화면 가운데에 맞춰주세요</p>
+
+        <!-- 흰 태블릿 프레임 -->
+        <div class="tablet">
+          <div class="tablet-dots"><span></span><span></span></div>
+          <div class="camera-wrap">
+            <video id="camera" autoplay playsinline muted></video>
+            <div id="countdown"></div>
+            <div id="shotNo" class="shot-no"></div>
+
+            <!-- 카메라를 못 켰을 때 안내 (처음엔 숨김) -->
+            <div id="cameraMsg" class="camera-msg hidden">
+              <p id="cameraMsgText"></p>
+              <button id="retryBtn" class="retry-btn">다시 시도</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 찍은 사진이 차례로 들어갈 4칸 -->
+        <div id="slots" class="slots">
+          <div class="slot"><span>1</span></div>
+          <div class="slot"><span>2</span></div>
+          <div class="slot"><span>3</span></div>
+          <div class="slot"><span>4</span></div>
+        </div>
+
+        <div class="controls">
+          <button id="backBtn" class="ctrl-btn">← 부스 밖으로</button>
+          <button id="shootBtn" class="shoot-btn" disabled>📸 4컷 찍기</button>
+        </div>
       </div>
 
-      <!-- 커튼을 열고 카메라가 켜지기 전까지는 비활성화 -->
-      <button id="shootBtn" class="shoot-btn" disabled>📸 4컷 찍기</button>
-    </main>
+      <!-- 오른쪽: 프레임/필터 고르기 + 결과 -->
+      <aside class="panel">
+        <h2>LAYOUT</h2>
+        <div class="chips">
+          <button class="chip active" data-layout="grid">2×2</button>
+          <button class="chip" data-layout="line">세로 일자 (1×4)</button>
+        </div>
 
-    <!-- ===== 오른쪽: 옵션 + 결과 ===== -->
-    <aside class="panel">
-      <h2>FRAME</h2>
-      <div class="chips">
-        <button class="chip swatch active" data-theme="red"   style="--c:#b3122e">레드</button>
-        <button class="chip swatch"        data-theme="green" style="--c:#1f5a3a">그린</button>
-        <button class="chip swatch"        data-theme="cream" style="--c:#ece2cf">크림</button>
-        <button class="chip swatch"        data-theme="navy"  style="--c:#1d2a48">네이비</button>
-      </div>
+        <h2>FRAME</h2>
+        <div id="frames" class="frames">
+          <!-- 미리보기 그림은 JS가 실제 프레임으로 그려 넣어요 -->
+          <button class="frame-chip active" data-frame="merryGreen"><img alt=""><span>MERRY 그린</span></button>
+          <button class="frame-chip" data-frame="merryRed"><img alt=""><span>MERRY 레드</span></button>
+          <button class="frame-chip" data-frame="stripeSage"><img alt=""><span>세이지 카드</span></button>
+          <button class="frame-chip" data-frame="stripePink"><img alt=""><span>핑크 카드</span></button>
+          <button class="frame-chip" data-frame="scrap"><img alt=""><span>스크랩북</span></button>
+        </div>
 
-      <h2>FILTER</h2>
-      <div class="chips">
-        <button class="chip"        data-filter="color">컬러</button>
-        <button class="chip active" data-filter="bw">흑백</button>
-        <button class="chip"        data-filter="vintage">빈티지</button>
-      </div>
+        <h2>FILTER</h2>
+        <div class="chips">
+          <button class="chip" data-filter="color">컬러</button>
+          <button class="chip active" data-filter="bw">흑백</button>
+          <button class="chip" data-filter="vintage">빈티지</button>
+        </div>
 
-      <div id="thumbs"></div>
+        <div id="result" class="hidden">
+          <img id="resultImg" alt="완성된 사진">
+          <a id="downloadBtn" class="save-btn">💾 저장하기</a>
+        </div>
+        <p id="resultHint" class="result-hint">4컷을 다 찍으면 여기에 완성본이 나와요</p>
+      </aside>
 
-      <div id="result" class="hidden">
-        <img id="stripImg" alt="완성된 네컷">
-        <a id="downloadBtn" class="save-btn">💾 저장하기</a>
-      </div>
-    </aside>
-
-  </div>
+    </div>
+  </section>
 
   <script src="script.js"></script>
 </body>

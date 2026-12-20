@@ -1,40 +1,91 @@
 // =====================================================
-//  크리스마스 포토부스 - 5단계
-//  (니트 프레임 + 색상 선택 + 흑백/빈티지 필터 + 부스 화면
-//   + 커튼 시작 화면 + 눈 효과 + 카메라 실패 안내)
+//  크리스마스 포토부스
+//  화면 1: 니트 배경 + 나무 부스 + 커튼
+//  화면 2: 빨간 니트 배경 + 태블릿 카메라 + 4컷 촬영
+//  결과 프레임: 빈티지 카드 4종 + 스크랩북
 // =====================================================
 
 // ===== HTML 요소 =====
-const video = document.getElementById('camera');
-const shootBtn = document.getElementById('shootBtn');
-const countdownEl = document.getElementById('countdown');
-const thumbs = document.getElementById('thumbs');
-const result = document.getElementById('result');
-const stripImg = document.getElementById('stripImg');
-const downloadBtn = document.getElementById('downloadBtn');
-const themeButtons = document.querySelectorAll('[data-theme]');    // 프레임 색 버튼들
-const filterButtons = document.querySelectorAll('[data-filter]');  // 필터 버튼들
+const entryScreen = document.getElementById('entryScreen');
+const shootScreen = document.getElementById('shootScreen');
 const curtain = document.getElementById('curtain');
+const video = document.getElementById('camera');
+const countdownEl = document.getElementById('countdown');
+const shotNo = document.getElementById('shotNo');
 const cameraMsg = document.getElementById('cameraMsg');
 const cameraMsgText = document.getElementById('cameraMsgText');
 const retryBtn = document.getElementById('retryBtn');
+const slots = document.querySelectorAll('.slot');
+const backBtn = document.getElementById('backBtn');
+const shootBtn = document.getElementById('shootBtn');
+const frameButtons = document.querySelectorAll('[data-frame]');
+const layoutButtons = document.querySelectorAll('[data-layout]');
+const framesBox = document.getElementById('frames');
+const filterButtons = document.querySelectorAll('[data-filter]');
+const result = document.getElementById('result');
+const resultImg = document.getElementById('resultImg');
+const resultHint = document.getElementById('resultHint');
+const downloadBtn = document.getElementById('downloadBtn');
 const snowCanvas = document.getElementById('snow');
 
 // ===== 설정값 =====
 const SHOT_COUNT = 4;   // 몇 장 찍을지
 const COUNT_FROM = 3;   // 몇 초부터 셀지
 
-// 니트 색 조합 (base: 바탕 / shade: 코 사이 그림자 / accent: 무늬 / band: 줄무늬)
-const THEMES = {
-  red:   { base: '#b3122e', shade: '#6e0a1b', accent: '#f6efe4', band: '#1f5a3a' },
-  green: { base: '#1f5a3a', shade: '#0f2f1e', accent: '#f6efe4', band: '#b3122e' },
-  cream: { base: '#ece2cf', shade: '#bfb196', accent: '#b3122e', band: '#1f5a3a' },
-  navy:  { base: '#1d2a48', shade: '#0d1426', accent: '#f6efe4', band: '#b3122e' },
+const COLORS = {
+  green: '#1f4d2b',
+  red: '#c8343c',
+  cream: '#fbecd0',
+  sage: '#c9cbb0',
+  pink: '#f2b8b0',
 };
 
-let currentTheme = 'red';   // 지금 선택된 프레임 색
-let currentFilter = 'bw';   // 지금 선택된 필터 (color / bw / vintage)
-let photos = [];            // 찍은 원본 사진(canvas)들
+// 니트 실 색깔 (base: 바탕 / shade: 코 사이 그림자 / accent: 흰 무늬 / band: 초록 띠)
+const KNIT = { base: '#b3122e', shade: '#6e0a1b', accent: '#f6efe4', band: '#1f5a3a' };
+
+let currentFrame = 'merryGreen';
+let currentLayout = 'grid';  // grid(2×2) / line(세로 일자 1×4)
+let currentFilter = 'bw';    // color / bw / vintage
+let photos = [];             // 찍은 원본 사진(canvas)들
+let isShooting = false;
+
+// =====================================================
+//  화면 전환
+// =====================================================
+let entryBg = '';   // 화면 1 배경 (눈꽃·트리 니트)
+let shootBg = '';   // 화면 2 배경 (무늬 없는 빨간 니트)
+
+function showScreen(name) {
+  const shooting = name === 'shoot';
+  entryScreen.classList.toggle('hidden', shooting);
+  shootScreen.classList.toggle('hidden', !shooting);
+
+  const bg = shooting ? shootBg : entryBg;
+  document.body.style.backgroundImage = `url(${bg.url})`;
+  document.body.style.backgroundSize = `${bg.w}px ${bg.h}px`;
+}
+
+// 커튼 열기 → 카메라 켜기 → 촬영 화면으로
+async function enterBooth() {
+  if (curtain.classList.contains('open')) return;
+  curtain.classList.add('open');
+  const cameraReady = startCamera();   // 커튼이 열리는 동안 권한 요청
+  await sleep(1300);                   // 커튼 애니메이션(1.2초) 기다리기
+  showScreen('shoot');
+  await cameraReady;
+}
+
+// 부스 밖으로: 카메라 끄고 커튼 다시 닫기
+function leaveBooth() {
+  if (isShooting) return;
+  if (video.srcObject) {
+    video.srcObject.getTracks().forEach(track => track.stop());   // 카메라 불 끄기
+    video.srcObject = null;
+  }
+  shootBtn.disabled = true;
+  curtain.classList.remove('open');
+  showScreen('entry');
+}
 
 // =====================================================
 //  카메라
@@ -43,7 +94,6 @@ async function startCamera() {
   cameraMsg.classList.add('hidden');
   shootBtn.disabled = true;
 
-  // https나 localhost가 아니면 mediaDevices 자체가 없어요
   if (!navigator.mediaDevices) {
     showCameraMsg('이 주소에서는 카메라를 쓸 수 없어요.\nGo Live(localhost)나 https 주소로 열어주세요.');
     return;
@@ -52,13 +102,12 @@ async function startCamera() {
   try {
     const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
     video.srcObject = stream;
-    shootBtn.disabled = false;               // 카메라가 켜져야 촬영 가능
+    shootBtn.disabled = false;
   } catch (err) {
     showCameraMsg(cameraErrorText(err));
   }
 }
 
-// 에러 종류별로 알기 쉬운 안내 문구
 function cameraErrorText(err) {
   switch (err.name) {
     case 'NotAllowedError':
@@ -78,75 +127,12 @@ function showCameraMsg(text) {
 }
 
 // =====================================================
-//  커튼 (시작 화면)
+//  촬영
 // =====================================================
-async function enterBooth() {
-  if (curtain.classList.contains('open')) return;   // 이미 열렸으면 무시
-  curtain.classList.add('open');                     // CSS 애니메이션으로 커튼이 열림
-  await startCamera();                               // 열리는 동안 카메라 권한 요청
-}
-
-// =====================================================
-//  눈 내리는 효과
-// =====================================================
-const snowCtx = snowCanvas.getContext('2d');
-const FLAKE_COUNT = 120;   // 눈송이 개수
-let flakes = [];
-
-function resizeSnow() {
-  snowCanvas.width = window.innerWidth;
-  snowCanvas.height = window.innerHeight;
-}
-
-// 눈송이 하나 만들기 (startAnywhere가 true면 화면 아무 데서나 시작)
-function makeFlake(startAnywhere) {
-  return {
-    x: Math.random() * snowCanvas.width,
-    y: startAnywhere ? Math.random() * snowCanvas.height : -10,
-    r: 1 + Math.random() * 3,              // 크기
-    speed: 0.4 + Math.random() * 1.2,      // 떨어지는 속도
-    sway: Math.random() * Math.PI * 2,     // 좌우로 흔들리는 정도
-    alpha: 0.5 + Math.random() * 0.5,      // 투명도
-  };
-}
-
-// 매 프레임(1초에 약 60번) 눈송이를 조금씩 움직여서 다시 그리기
-function drawSnow() {
-  snowCtx.clearRect(0, 0, snowCanvas.width, snowCanvas.height);
-  snowCtx.fillStyle = '#ffffff';
-
-  for (const f of flakes) {
-    f.y += f.speed;
-    f.sway += 0.01;
-    f.x += Math.sin(f.sway) * 0.5;         // sin으로 살랑살랑 좌우 이동
-
-    if (f.y > snowCanvas.height + 10) {     // 바닥까지 가면 맨 위에서 다시
-      Object.assign(f, makeFlake(false));
-    }
-
-    snowCtx.globalAlpha = f.alpha;
-    snowCtx.beginPath();
-    snowCtx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
-    snowCtx.fill();
-  }
-  snowCtx.globalAlpha = 1;
-
-  requestAnimationFrame(drawSnow);         // 다음 프레임 예약
-}
-
-function startSnow() {
-  resizeSnow();
-  flakes = Array.from({ length: FLAKE_COUNT }, () => makeFlake(true));
-  window.addEventListener('resize', resizeSnow);
-  requestAnimationFrame(drawSnow);
-}
-
-// ms만큼 기다리기
 function sleep(ms) {
   return new Promise(resolve => setTimeout(resolve, ms));
 }
 
-// 3, 2, 1 표시
 async function countdown() {
   for (let i = COUNT_FROM; i >= 1; i--) {
     countdownEl.textContent = i;
@@ -155,18 +141,15 @@ async function countdown() {
   countdownEl.textContent = '';
 }
 
-// 찰칵 번쩍
 function flash() {
   countdownEl.classList.add('flash');
   setTimeout(() => countdownEl.classList.remove('flash'), 150);
 }
 
-// 지금 화면을 canvas에 그려서 돌려주기 (필터는 나중에 네컷 만들 때 적용)
 function capture() {
   const canvas = document.createElement('canvas');
   canvas.width = video.videoWidth;
   canvas.height = video.videoHeight;
-
   const ctx = canvas.getContext('2d');
   ctx.translate(canvas.width, 0);   // 거울 모드 그대로 저장
   ctx.scale(-1, 1);
@@ -174,103 +157,66 @@ function capture() {
   return canvas;
 }
 
-// 작은 미리보기 추가
-function addThumb(canvas) {
+// 슬롯 비우기 (번호만 남기기)
+function resetSlots() {
+  slots.forEach((slot, i) => {
+    slot.innerHTML = `<span>${i + 1}</span>`;
+    slot.classList.remove('current');
+  });
+}
+
+// i번째 슬롯에 찍은 사진 넣기
+function fillSlot(i, canvas) {
   const img = document.createElement('img');
-  img.src = canvas.toDataURL('image/png');
-  thumbs.appendChild(img);
+  img.src = canvas.toDataURL('image/jpeg', 0.8);
+  slots[i].innerHTML = '';
+  slots[i].appendChild(img);
 }
 
-// =====================================================
-//  니트 무늬 그리기
-// =====================================================
+async function shootFour() {
+  isShooting = true;
+  shootBtn.disabled = true;
+  backBtn.disabled = true;
+  photos = [];
+  resetSlots();
+  result.classList.add('hidden');
+  resultHint.classList.remove('hidden');
 
-// (r행, c열) 한 코를 어떤 색으로 뜰지 정하는 규칙. 16행마다 반복돼요.
-function knitColorKey(r, c) {
-  const row = r % 16;
-  const col = c % 8;
-  const col2 = (c + 4) % 8;   // 눈꽃은 다이아몬드와 엇갈리게 반 칸 밀기
+  for (let i = 0; i < SHOT_COUNT; i++) {
+    shootBtn.textContent = `촬영 중... (${i + 1}/${SHOT_COUNT})`;
+    shotNo.textContent = i + 1;
+    slots[i].classList.add('current');
 
-  // 가로 줄무늬 2줄씩
-  if (row === 0 || row === 1 || row === 9 || row === 10) return 'band';
+    await countdown();
+    const shot = capture();
+    flash();
+    photos.push(shot);
+    fillSlot(i, shot);
+    slots[i].classList.remove('current');
 
-  // 다이아몬드 무늬 (3~7행)
-  if (row >= 3 && row <= 7 && Math.abs(col - 4) + Math.abs(row - 5) <= 2) return 'accent';
-
-  // 작은 + 모양 눈꽃 (12~14행)
-  if ((row === 13 && Math.abs(col2 - 4) <= 1) || (Math.abs(row - 13) <= 1 && col2 === 4)) return 'accent';
-
-  return 'base';
-}
-
-// 한 코 = 비스듬한 타원 두 개가 V자로 모인 모양
-function drawStitch(ctx, x, y, s, color) {
-  ctx.fillStyle = color;
-
-  ctx.beginPath();   // 왼쪽 다리
-  ctx.ellipse(x + s * 0.3, y + s * 0.5, s * 0.24, s * 0.5, -0.45, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.beginPath();   // 오른쪽 다리
-  ctx.ellipse(x + s * 0.7, y + s * 0.5, s * 0.24, s * 0.5, 0.45, 0, Math.PI * 2);
-  ctx.fill();
-}
-
-// 영역 전체를 니트로 채우기 (s = 한 코 크기)
-function drawKnit(ctx, width, height, theme, s) {
-  ctx.fillStyle = theme.shade;               // 코 사이 틈 색
-  ctx.fillRect(0, 0, width, height);
-
-  const rows = Math.ceil(height / s);
-  const cols = Math.ceil(width / s);
-  for (let r = 0; r < rows; r++) {
-    for (let c = 0; c < cols; c++) {
-      drawStitch(ctx, c * s, r * s, s, theme[knitColorKey(r, c)]);
-    }
+    await sleep(600);
   }
-}
 
-// 페이지 배경을 선택한 색의 니트로 바꾸기
-function applyPageTheme() {
-  const s = 28;                              // 2배로 크게 그려서 선명하게
-  const tile = document.createElement('canvas');
-  tile.width = 16 * s;                       // 무늬가 끊기지 않도록 8의 배수 열
-  tile.height = 16 * s;                      // 16행 반복
-  drawKnit(tile.getContext('2d'), tile.width, tile.height, THEMES[currentTheme], s);
-
-  document.body.style.backgroundImage = `url(${tile.toDataURL()})`;
-  document.body.style.backgroundSize = `${tile.width / 2}px ${tile.height / 2}px`;
+  shotNo.textContent = '';
+  await showResult();
+  isShooting = false;
+  shootBtn.disabled = false;
+  backBtn.disabled = false;
+  shootBtn.textContent = '🔄 다시 찍기';
 }
 
 // =====================================================
-//  필터 (픽셀을 하나하나 바꾸는 방식)
+//  그림 도구
 // =====================================================
-function applyFilter(ctx, x, y, w, h, filter) {
-  if (filter === 'color') return;            // 컬러는 그대로
 
-  const image = ctx.getImageData(x, y, w, h);
-  const d = image.data;                      // [R, G, B, A, R, G, B, A, ...] 순서
-
-  for (let i = 0; i < d.length; i += 4) {
-    // 사람 눈에 맞춘 밝기 계산
-    let gray = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
-    gray = (gray - 128) * 1.15 + 128;        // 대비를 살짝 올려서 필름 느낌
-
-    if (filter === 'bw') {                   // 흑백
-      d[i] = d[i + 1] = d[i + 2] = gray;
-    } else if (filter === 'vintage') {       // 누렇게 바랜 세피아톤
-      d[i] = gray + 30;
-      d[i + 1] = gray + 12;
-      d[i + 2] = gray - 18;
-    }
-    // 0~255 밖의 값은 자동으로 잘려요 (Uint8ClampedArray)
-  }
-  ctx.putImageData(image, x, y);
+// 같은 seed면 항상 같은 순서로 나오는 "가짜 랜덤"
+// → 필터를 바꿔도 종이 질감·테두리 모양이 그대로예요
+function makeRandom(seed) {
+  return function () {
+    seed = (seed * 16807) % 2147483647;
+    return (seed - 1) / 2147483646;
+  };
 }
-
-// =====================================================
-//  네컷 합성
-// =====================================================
 
 // 사진을 칸에 꽉 차게, 가운데 기준으로 잘라서 그리기
 function drawCover(ctx, img, x, y, w, h) {
@@ -282,7 +228,104 @@ function drawCover(ctx, img, x, y, w, h) {
   ctx.drawImage(img, sx, sy, sw, sh, x, y, w, h);
 }
 
-// 오늘 날짜 "2026.12.18"
+// 픽셀을 하나하나 바꾸는 필터
+function applyFilter(ctx, x, y, w, h, filter) {
+  if (filter === 'color') return;
+  const image = ctx.getImageData(x, y, w, h);
+  const d = image.data;   // [R, G, B, A, R, G, B, A, ...]
+
+  for (let i = 0; i < d.length; i += 4) {
+    let gray = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+    gray = (gray - 128) * 1.15 + 128;
+
+    if (filter === 'bw') {
+      d[i] = d[i + 1] = d[i + 2] = gray;
+    } else if (filter === 'vintage') {
+      d[i] = gray + 30;
+      d[i + 1] = gray + 12;
+      d[i + 2] = gray - 18;
+    }
+  }
+  ctx.putImageData(image, x, y);
+}
+
+// 원본 사진 → 정해진 크기로 자르고 필터까지 입힌 새 canvas
+function getFilteredPhoto(photo, w, h) {
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d');
+  drawCover(ctx, photo, 0, 0, w, h);
+  applyFilter(ctx, 0, 0, w, h, currentFilter);
+  return c;
+}
+
+// 배치에 따라 사진 4장의 자리(x, y, w, h) 계산하기
+//  grid: 2×2 / line: 세로 일자 1×4
+function photoSlots(layout, x, y, w, h, gap) {
+  const rects = [];
+  for (let i = 0; i < SHOT_COUNT; i++) {
+    if (layout === 'grid') {
+      const pw = (w - gap) / 2;
+      const ph = (h - gap) / 2;
+      rects.push({ x: x + (i % 2) * (pw + gap), y: y + Math.floor(i / 2) * (ph + gap), w: pw, h: ph });
+    } else {
+      const ph = (h - gap * (SHOT_COUNT - 1)) / SHOT_COUNT;
+      rects.push({ x, y: y + i * (ph + gap), w, h: ph });
+    }
+  }
+  // 픽셀 단위로 반올림 (getImageData가 정수를 좋아해요)
+  return rects.map(r => ({ x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.w), h: Math.round(r.h) }));
+}
+
+// 계산한 자리에 사진 붙이기
+function drawPhotos(ctx, imgs, rects) {
+  imgs.forEach((photo, i) => {
+    const r = rects[i];
+    ctx.drawImage(getFilteredPhoto(photo, r.w, r.h), r.x, r.y);
+  });
+}
+
+// 배치에 따른 캔버스 크기 + 크기 배율(s)
+//  2×2는 1200×1680, 일자는 720×2160 → 글씨·여백은 s를 곱해서 맞춰요
+function makeCanvas(layout) {
+  const canvas = document.createElement('canvas');
+  canvas.width = layout === 'grid' ? 1200 : 720;
+  canvas.height = layout === 'grid' ? 1680 : 2160;
+  return { canvas, ctx: canvas.getContext('2d'), W: canvas.width, H: canvas.height, s: canvas.width / 1200 };
+}
+
+// 종이 질감: 아주 작은 점을 흩뿌리기
+function addGrain(ctx, w, h, rand, count, light) {
+  for (let i = 0; i < count; i++) {
+    const v = light ? 255 : rand() < 0.5 ? 120 : 60;
+    ctx.fillStyle = `rgba(${v}, ${v - 20}, ${v - 40}, ${0.03 + rand() * 0.06})`;
+    ctx.fillRect(rand() * w, rand() * h, 1 + rand() * 2, 1 + rand() * 2);
+  }
+}
+
+// 글씨 뒤에 종이색 테두리를 두르고 채우기 (겹친 글씨가 또렷해짐)
+function outlinedText(ctx, text, x, y, outline, width) {
+  ctx.save();
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = outline;
+  ctx.lineWidth = width;
+  ctx.strokeText(text, x, y);
+  ctx.restore();
+  ctx.fillText(text, x, y);
+}
+
+// 정해진 너비를 넘지 않도록 글씨 크기 줄이기
+function fitFont(ctx, text, family, size, maxWidth) {
+  ctx.font = `${size}px ${family}`;
+  const w = ctx.measureText(text).width;
+  if (w > maxWidth) {
+    size = Math.floor(size * (maxWidth / w));
+    ctx.font = `${size}px ${family}`;
+  }
+  return size;
+}
+
 function todayText() {
   const d = new Date();
   const mm = String(d.getMonth() + 1).padStart(2, '0');
@@ -290,115 +333,328 @@ function todayText() {
   return `${d.getFullYear()}.${mm}.${dd}`;
 }
 
-function makeStrip() {
-  const theme = THEMES[currentTheme];
+function yearText() {
+  const y = new Date().getFullYear();
+  return `${y} → ${y + 1}`;
+}
 
-  const PHOTO_W = 600;    // 사진 한 칸 너비
-  const PHOTO_H = 450;    // 사진 한 칸 높이 (4:3)
-  const GAP = 18;         // 사진 사이 간격
-  const PAPER_PAD = 24;   // 종이 안쪽 여백
-  const FOOTER = 160;     // 아래 글씨 영역
-  const KNIT = 72;        // 바깥 니트 테두리 두께 (무늬가 보이도록 넉넉하게)
+// =====================================================
+//  프레임 1·2: MERRY 카드 (큰 MERRY + 필기체 Christmas)
+// =====================================================
+function drawMerryCard(imgs, layout, color) {
+  const { canvas, ctx, W, H, s } = makeCanvas(layout);
+  const rand = makeRandom(1225);
 
-  const paperW = PHOTO_W + PAPER_PAD * 2;
-  const paperH = PAPER_PAD + (PHOTO_H + GAP) * SHOT_COUNT - GAP + FOOTER;
+  // 크림색 종이
+  ctx.fillStyle = COLORS.cream;
+  ctx.fillRect(0, 0, W, H);
+  addGrain(ctx, W, H, rand, 14000, false);
 
-  const strip = document.createElement('canvas');
-  strip.width = paperW + KNIT * 2;
-  strip.height = paperH + KNIT * 2;
-  const ctx = strip.getContext('2d');
-
-  // 1) 바탕 전체를 니트로
-  drawKnit(ctx, strip.width, strip.height, theme, 22);
-
-  // 2) 그 위에 그림자 있는 크림색 종이
-  ctx.save();
-  ctx.shadowColor = 'rgba(0, 0, 0, 0.4)';
-  ctx.shadowBlur = 18;
-  ctx.shadowOffsetY = 6;
-  ctx.fillStyle = '#f6efe4';
-  ctx.fillRect(KNIT, KNIT, paperW, paperH);
-  ctx.restore();
-
-  // 3) 사진 4장 + 필터
-  photos.forEach((photo, i) => {
-    const x = KNIT + PAPER_PAD;
-    const y = KNIT + PAPER_PAD + i * (PHOTO_H + GAP);
-    drawCover(ctx, photo, x, y, PHOTO_W, PHOTO_H);
-    applyFilter(ctx, x, y, PHOTO_W, PHOTO_H, currentFilter);
-  });
-
-  // 4) 아래 문구 (빈티지 포스터 느낌의 짙은 초록 세리프)
-  const cx = strip.width / 2;
-  const footerTop = KNIT + paperH - FOOTER;
+  // 큰 MERRY
+  ctx.fillStyle = color;
   ctx.textAlign = 'center';
+  fitFont(ctx, 'MERRY', '"Anton", Impact, sans-serif', 420 * s, W - 160 * s);
+  ctx.fillText('MERRY', W / 2, 450 * s);
 
-  ctx.fillStyle = '#1f4a33';
-  ctx.font = '700 44px "Playfair Display", serif';
-  ctx.letterSpacing = '6px';                 // 자간 (최신 크롬/엣지에서 적용)
-  ctx.fillText('MERRY CHRISTMAS', cx, footerTop + 84);
-  ctx.letterSpacing = '0px';
+  // 그 위에 겹치는 Christmas
+  ctx.font = `${250 * s}px "Great Vibes", cursive`;
+  outlinedText(ctx, 'Christmas', W / 2 + 20 * s, 545 * s, COLORS.cream, 16 * s);
 
-  ctx.fillStyle = '#8a7a66';
-  ctx.font = '400 22px "Playfair Display", serif';
-  ctx.fillText(todayText(), cx, footerTop + 124);
+  // 사진 4장 (헤더 아래 ~ 아래 글씨 위)
+  const top = 620 * s;
+  const bottom = H - 160 * s;
+  drawPhotos(ctx, imgs, photoSlots(layout, 80 * s, top, W - 160 * s, bottom - top, 40 * s));
 
-  return strip;
-}
+  // 아래 작은 글씨 (왼쪽 / 가운데 / 오른쪽)
+  ctx.font = `${Math.max(14, 25 * s)}px Arial, sans-serif`;
+  ctx.fillStyle = color;
+  const y1 = H - 88 * s;
+  const y2 = H - 54 * s;
+  ctx.textAlign = 'left';
+  ctx.fillText('Wishing you a year filled with joy,', 80 * s, y1);
+  ctx.fillText('laughter, and possibilities!', 80 * s, y2);
+  ctx.textAlign = 'center';
+  ctx.fillText(yearText(), W / 2 + 70 * s, y2);
+  ctx.textAlign = 'right';
+  ctx.fillText(todayText(), W - 80 * s, y1);
+  ctx.fillText('from me with love', W - 80 * s, y2);
 
-// 결과 보여주고 저장 버튼 연결
-async function showResult() {
-  // 웹폰트가 다 받아진 뒤에 그려야 글씨체가 제대로 나와요
-  await document.fonts.load('700 44px "Playfair Display"');
-
-  const url = makeStrip().toDataURL('image/png');
-  stripImg.src = url;
-  downloadBtn.href = url;
-  downloadBtn.download = `christmas-4cut-${Date.now()}.png`;
-  result.classList.remove('hidden');
+  return canvas;
 }
 
 // =====================================================
-//  촬영 흐름
+//  프레임 3·4: 줄무늬 카드 (둥근 크림 박스 + 필기체 두 줄)
 // =====================================================
-async function shootFour() {
-  shootBtn.disabled = true;
-  photos = [];
-  thumbs.innerHTML = '';
-  result.classList.add('hidden');
+function drawStripeCard(imgs, layout, opt) {
+  const { canvas, ctx, W, H, s } = makeCanvas(layout);
+  const rand = makeRandom(2512);
 
-  for (let i = 0; i < SHOT_COUNT; i++) {
-    shootBtn.textContent = `촬영 중... (${i + 1}/${SHOT_COUNT})`;
-    await countdown();
-
-    const shot = capture();
-    flash();
-    photos.push(shot);
-    addThumb(shot);
-
-    await sleep(600);
+  // 세로 줄무늬 바탕
+  ctx.fillStyle = COLORS.cream;
+  ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = opt.stripe;
+  for (let x = 0; x < W; x += 128 * s) {
+    ctx.fillRect(x, 0, 64 * s, H);
   }
 
-  await showResult();
-  shootBtn.disabled = false;
-  shootBtn.textContent = '🔄 다시 찍기';
+  // 둥근 크림 박스
+  ctx.beginPath();
+  ctx.roundRect(90 * s, 170 * s, W - 180 * s, H - 300 * s, 50 * s);
+  ctx.fillStyle = COLORS.cream;
+  ctx.fill();
+  ctx.lineWidth = 8 * s;
+  ctx.strokeStyle = opt.line;
+  ctx.stroke();
+
+  addGrain(ctx, W, H, rand, 14000, false);
+
+  // 위쪽 필기체 (박스 테두리에 걸치게 기울여서)
+  ctx.save();
+  ctx.translate(150 * s, 250 * s);
+  ctx.rotate((-7 * Math.PI) / 180);
+  ctx.textAlign = 'left';
+  ctx.fillStyle = opt.titleColor;
+  fitFont(ctx, opt.title, '"Great Vibes", cursive', 180 * s, W - 300 * s);
+  outlinedText(ctx, opt.title, 0, 0, COLORS.cream, 14 * s);
+  ctx.restore();
+
+  // 사진 4장
+  const top = 340 * s;
+  const bottom = H - 500 * s;
+  drawPhotos(ctx, imgs, photoSlots(layout, 130 * s, top, W - 260 * s, bottom - top, 40 * s));
+
+  // 가운데 메시지 (두 줄) + 날짜
+  ctx.textAlign = 'center';
+  ctx.fillStyle = COLORS.green;
+  ctx.font = `${Math.max(16, 28 * s)}px Arial, sans-serif`;
+  opt.message.forEach((line, i) => ctx.fillText(line, W / 2, H - 425 * s + i * 40 * s));
+  ctx.font = `${Math.max(13, 22 * s)}px Arial, sans-serif`;
+  ctx.fillText(todayText(), W / 2, H - 325 * s);
+
+  // 아래쪽 필기체 (박스 오른쪽 아래에 걸치게)
+  ctx.save();
+  ctx.translate(W - 110 * s, H - 135 * s);
+  ctx.rotate((-5 * Math.PI) / 180);
+  ctx.textAlign = 'right';
+  ctx.fillStyle = opt.bottomColor;
+  fitFont(ctx, opt.bottom, '"Great Vibes", cursive', 150 * s, W - 340 * s);   // 너무 길면 줄이기
+  outlinedText(ctx, opt.bottom, 0, 0, COLORS.cream, 14 * s);
+  ctx.restore();
+
+  return canvas;
+}
+
+// =====================================================
+//  프레임 5: 스크랩북 (검은 필름 + 찢어진 흰 테두리)
+// =====================================================
+function drawDeckle(ctx, w, h, rand) {
+  const step = 14;
+  const jag = 6;
+  const x0 = -w / 2;
+  const y0 = -h / 2;
+  const wobble = () => (rand() - 0.5) * jag * 2;
+
+  const pts = [];
+  for (let x = 0; x <= w; x += step) pts.push([x0 + x, y0 + wobble()]);
+  for (let y = step; y <= h; y += step) pts.push([x0 + w + wobble(), y0 + y]);
+  for (let x = w - step; x >= 0; x -= step) pts.push([x0 + x, y0 + h + wobble()]);
+  for (let y = h - step; y > 0; y -= step) pts.push([x0 + wobble(), y0 + y]);
+
+  ctx.save();
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.6)';
+  ctx.shadowBlur = 16;
+  ctx.fillStyle = '#fbfaf6';
+  ctx.beginPath();
+  ctx.moveTo(pts[0][0], pts[0][1]);
+  pts.slice(1).forEach(p => ctx.lineTo(p[0], p[1]));
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawScrapbook(imgs, layout) {
+  const { canvas, ctx, W, H, s } = makeCanvas(layout);
+  const rand = makeRandom(20261225);
+  const BORDER = 22 * s;
+  const tilts = [-2.2, 1.8, 1.6, -2];
+
+  // 검은 필름 배경 + 거친 입자
+  ctx.fillStyle = '#121212';
+  ctx.fillRect(0, 0, W, H);
+  addGrain(ctx, W, H, rand, 9000, true);
+
+  // 사진 자리: 왼쪽 여백 ~ 오른쪽 세로 문구 칸 앞까지
+  const left = 70 * s;
+  const top = 270 * s;
+  const areaW = W - left - 180 * s;
+  const areaH = H - top - 220 * s;
+  const rects = photoSlots(layout, left, top, areaW, areaH, (layout === "grid" ? 70 : 110) * s);   // 일자는 기울어진 테두리끼리 안 닿게 더 넓게
+
+  // 흰 테두리 → 사진 순서로, 살짝씩 기울여서
+  imgs.forEach((photo, i) => {
+    const r = rects[i];
+    ctx.save();
+    ctx.translate(r.x + r.w / 2, r.y + r.h / 2);
+    ctx.rotate((tilts[i] * Math.PI) / 180);
+    drawDeckle(ctx, r.w + BORDER * 2, r.h + BORDER * 2, rand);
+    ctx.drawImage(getFilteredPhoto(photo, r.w, r.h), -r.w / 2, -r.h / 2);
+    ctx.restore();
+  });
+
+  // 눈송이
+  ctx.fillStyle = '#ffffff';
+  for (let i = 0; i < 90; i++) {
+    ctx.globalAlpha = 0.6 + rand() * 0.4;
+    ctx.beginPath();
+    ctx.arc(rand() * W, rand() * H, (2 + rand() * 5) * Math.max(s, 0.7), 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+
+  // 빨간 손글씨 제목
+  ctx.save();
+  ctx.translate(W / 2 - 60 * s, 175 * s);
+  ctx.rotate((-4 * Math.PI) / 180);
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#d4202c';
+  ctx.font = `700 ${140 * s}px "Caveat", cursive`;
+  ctx.fillText('Merry Christmas', 0, 0);
+  ctx.restore();
+
+  // 오른쪽 세로 문구 (사진 영역의 가운데 높이)
+  ctx.save();
+  ctx.translate(W - 74 * s, top + areaH / 2);
+  ctx.rotate(Math.PI / 2);
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#f6f2ea';
+  ctx.font = `${100 * s}px "Anton", Impact, sans-serif`;
+  ctx.letterSpacing = `${6 * s}px`;
+  ctx.fillText('WINTER MEMORIES', 0, 0);
+  ctx.letterSpacing = '0px';
+  ctx.restore();
+
+  // 아래 타자기 글씨
+  ctx.fillStyle = '#f6f2ea';
+  ctx.font = `${Math.max(16, 30 * s)}px "Special Elite", "Courier New", monospace`;
+  ctx.textAlign = 'left';
+  ctx.fillText('Cuddle up, stay warm & make memories.', left, H - 75 * s);
+  ctx.textAlign = 'right';
+  ctx.fillText(todayText(), W - 70 * s, H - 75 * s);
+
+  return canvas;
+}
+
+// =====================================================
+//  프레임 목록: 이름 → 그리는 함수 (사진들, 배치)
+// =====================================================
+const FRAMES = {
+  merryGreen: (imgs, layout) => drawMerryCard(imgs, layout, COLORS.green),
+  merryRed: (imgs, layout) => drawMerryCard(imgs, layout, COLORS.red),
+  stripeSage: (imgs, layout) => drawStripeCard(imgs, layout, {
+    stripe: COLORS.sage,
+    line: '#b5b89a',
+    title: 'Merry Christmas',
+    titleColor: COLORS.green,
+    bottom: '& Happy New Year',
+    bottomColor: COLORS.red,
+    message: ['Wishing you a soft landing into the new year', '— full of warmth, light, and hope.'],
+  }),
+  stripePink: (imgs, layout) => drawStripeCard(imgs, layout, {
+    stripe: COLORS.pink,
+    line: '#e7a39a',
+    title: 'Happy Holidays',
+    titleColor: COLORS.red,
+    bottom: 'Merry & Bright',
+    bottomColor: COLORS.green,
+    message: ['Wishing you a peaceful Christmas', 'and a hopeful New Year!'],
+  }),
+  scrap: (imgs, layout) => drawScrapbook(imgs, layout),
+};
+
+// 웹폰트가 받아진 뒤에 그려야 글씨체가 제대로 나와요
+function loadFonts() {
+  return Promise.all([
+    '420px "Anton"',
+    '250px "Great Vibes"',
+    '700 140px "Caveat"',
+    '30px "Special Elite"',
+  ].map(font => document.fonts.load(font)));
+}
+
+// 아직 사진이 없을 때 미리보기에 쓸 회색 사진
+function placeholderPhoto() {
+  const c = document.createElement('canvas');
+  c.width = 640;
+  c.height = 480;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#9a948c';
+  ctx.fillRect(0, 0, 640, 480);
+  ctx.fillStyle = '#c9c3ba';          // 사람 모양 실루엣
+  ctx.beginPath();
+  ctx.arc(320, 200, 80, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.ellipse(320, 470, 170, 150, 0, 0, Math.PI * 2);
+  ctx.fill();
+  return c;
+}
+
+// 프레임 버튼에 실제 프레임 모양으로 작은 미리보기 그리기
+async function drawFramePreviews() {
+  await loadFonts();
+  const sample = Array(SHOT_COUNT).fill(placeholderPhoto());
+  layoutButtons.forEach(btn => {
+  btn.addEventListener('click', () => {
+    currentLayout = btn.dataset.layout;
+    setActive(layoutButtons, btn);
+    framesBox.classList.toggle('line', currentLayout === 'line');   // 미리보기 모양 바꾸기
+    drawFramePreviews();   // 프레임 미리보기도 새 배치로 다시 그리기
+    refreshResult();
+  });
+});
+
+frameButtons.forEach(btn => {
+    const full = FRAMES[btn.dataset.frame](sample, currentLayout);
+    const small = document.createElement('canvas');   // 작게 줄여서 저장
+    small.width = 200;
+    small.height = Math.round(200 * full.height / full.width);
+    small.getContext('2d').drawImage(full, 0, 0, small.width, small.height);
+    btn.querySelector('img').src = small.toDataURL('image/jpeg', 0.85);
+  });
+}
+
+// =====================================================
+//  결과 만들기
+// =====================================================
+async function showResult() {
+  await loadFonts();
+  const canvas = FRAMES[currentFrame](photos, currentLayout);
+  const url = canvas.toDataURL('image/png');
+
+  resultImg.src = url;
+  downloadBtn.href = url;
+  downloadBtn.download = `christmas-${currentFrame}-${currentLayout}-${Date.now()}.png`;
+  result.classList.remove('hidden');
+  resultHint.classList.add('hidden');
 }
 
 // =====================================================
 //  옵션 버튼
 // =====================================================
-
-// 버튼 묶음 중 누른 것만 active 표시
 function setActive(buttons, selected) {
   buttons.forEach(b => b.classList.toggle('active', b === selected));
 }
 
-themeButtons.forEach(btn => {
+function refreshResult() {
+  if (photos.length === SHOT_COUNT && !isShooting) showResult();
+}
+
+frameButtons.forEach(btn => {
   btn.addEventListener('click', () => {
-    currentTheme = btn.dataset.theme;        // data-theme="red" → 'red'
-    setActive(themeButtons, btn);
-    applyPageTheme();
-    if (photos.length === SHOT_COUNT) showResult();   // 다 찍었으면 바로 다시 만들기
+    currentFrame = btn.dataset.frame;
+    setActive(frameButtons, btn);
+    refreshResult();
   });
 });
 
@@ -406,19 +662,155 @@ filterButtons.forEach(btn => {
   btn.addEventListener('click', () => {
     currentFilter = btn.dataset.filter;
     setActive(filterButtons, btn);
-    document.body.dataset.filter = currentFilter;      // CSS가 카메라 화면에도 필터 적용
-    if (photos.length === SHOT_COUNT) showResult();
+    document.body.dataset.filter = currentFilter;   // 카메라 화면에도 필터 미리보기
+    refreshResult();
   });
 });
 
 // =====================================================
+//  니트 배경
+// =====================================================
+
+// 11×11 무늬 그림 (X = 흰 실)
+const SNOWFLAKE = [
+  '.....X.....',
+  '..X..X..X..',
+  '...X.X.X...',
+  'X...XXX...X',
+  '.X..XXX..X.',
+  'XXXXX.XXXXX',
+  '.X..XXX..X.',
+  'X...XXX...X',
+  '...X.X.X...',
+  '..X..X..X..',
+  '.....X.....',
+];
+
+const TREE = [
+  '.....X.....',
+  '....XXX....',
+  '...XXXXX...',
+  '....XXX....',
+  '...XXXXX...',
+  '..XXXXXXX..',
+  '....XXX....',
+  '..XXXXXXX..',
+  '.XXXXXXXXX.',
+  'XXXXXXXXXXX',
+  '.....X.....',
+];
+
+// (r행, c열) 한 코의 색. 32행마다 반복:
+//  0~2행 초록 띠 / 4~14행 눈꽃 / 16~18행 초록 띠 / 20~30행 트리
+function knitColorKey(r, c) {
+  const row = r % 32;
+
+  if (row <= 2 || (row >= 16 && row <= 18)) {
+    if ((row === 1 || row === 17) && c % 2 === 0) return 'accent';
+    return 'band';
+  }
+  if (row >= 4 && row <= 14) {
+    const col = c % 14;
+    return col < 11 && SNOWFLAKE[row - 4][col] === 'X' ? 'accent' : 'base';
+  }
+  if (row >= 20 && row <= 30) {
+    const col = (c + 7) % 14;
+    return col < 11 && TREE[row - 20][col] === 'X' ? 'accent' : 'base';
+  }
+  return 'base';
+}
+
+// 한 코 = 비스듬한 타원 두 개가 V자로 모인 모양
+function drawStitch(ctx, x, y, s, color) {
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.ellipse(x + s * 0.3, y + s * 0.5, s * 0.24, s * 0.5, -0.45, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.ellipse(x + s * 0.7, y + s * 0.5, s * 0.24, s * 0.5, 0.45, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+// 니트 타일 만들기 (plain이 true면 무늬 없이 빨간 실만)
+function makeKnitTile(plain) {
+  const s = 28;                   // 2배로 크게 그리고 절반 크기로 보여서 선명하게
+  const cols = 14;                // 무늬 반복 폭
+  const rows = plain ? 8 : 32;    // 무늬 반복 높이
+  const c = document.createElement('canvas');
+  c.width = cols * s;
+  c.height = rows * s;
+  const ctx = c.getContext('2d');
+
+  ctx.fillStyle = KNIT.shade;
+  ctx.fillRect(0, 0, c.width, c.height);
+  for (let r = 0; r < rows; r++) {
+    for (let col = 0; col < cols; col++) {
+      const key = plain ? 'base' : knitColorKey(r, col);
+      drawStitch(ctx, col * s, r * s, s, KNIT[key]);
+    }
+  }
+  return { url: c.toDataURL(), w: c.width / 2, h: c.height / 2 };
+}
+
+// =====================================================
+//  눈 내리는 효과
+// =====================================================
+const snowCtx = snowCanvas.getContext('2d');
+const FLAKE_COUNT = 120;
+let flakes = [];
+
+function resizeSnow() {
+  snowCanvas.width = window.innerWidth;
+  snowCanvas.height = window.innerHeight;
+}
+
+function makeFlake(startAnywhere) {
+  return {
+    x: Math.random() * snowCanvas.width,
+    y: startAnywhere ? Math.random() * snowCanvas.height : -10,
+    r: 1 + Math.random() * 3,
+    speed: 0.4 + Math.random() * 1.2,
+    sway: Math.random() * Math.PI * 2,
+    alpha: 0.5 + Math.random() * 0.5,
+  };
+}
+
+function drawSnow() {
+  snowCtx.clearRect(0, 0, snowCanvas.width, snowCanvas.height);
+  snowCtx.fillStyle = '#ffffff';
+  for (const f of flakes) {
+    f.y += f.speed;
+    f.sway += 0.01;
+    f.x += Math.sin(f.sway) * 0.5;
+    if (f.y > snowCanvas.height + 10) Object.assign(f, makeFlake(false));
+
+    snowCtx.globalAlpha = f.alpha;
+    snowCtx.beginPath();
+    snowCtx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
+    snowCtx.fill();
+  }
+  snowCtx.globalAlpha = 1;
+  requestAnimationFrame(drawSnow);
+}
+
+function startSnow() {
+  resizeSnow();
+  flakes = Array.from({ length: FLAKE_COUNT }, () => makeFlake(true));
+  window.addEventListener('resize', resizeSnow);
+  requestAnimationFrame(drawSnow);
+}
+
+// =====================================================
 //  시작
 // =====================================================
+curtain.addEventListener('click', enterBooth);
+backBtn.addEventListener('click', leaveBooth);
 shootBtn.addEventListener('click', shootFour);
-curtain.addEventListener('click', enterBooth);   // 커튼 어디를 눌러도 열림
 retryBtn.addEventListener('click', startCamera);
 
+entryBg = makeKnitTile(false);
+shootBg = makeKnitTile(true);
 document.body.dataset.filter = currentFilter;
-applyPageTheme();
+showScreen('entry');
 startSnow();
-// 카메라는 이제 페이지가 열릴 때가 아니라, 커튼을 열 때 켜져요
+drawFramePreviews();
