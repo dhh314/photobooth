@@ -27,6 +27,7 @@ const resultImg = document.getElementById('resultImg');
 const resultHint = document.getElementById('resultHint');
 const downloadBtn = document.getElementById('downloadBtn');
 const snowCanvas = document.getElementById('snow');
+const shareBtn = document.getElementById('shareBtn');
 
 // ===== 설정값 =====
 const SHOT_COUNT = 4;   // 몇 장 찍을지
@@ -39,6 +40,8 @@ const COLORS = {
   sage: '#c9cbb0',
   pink: '#f2b8b0',
 };
+
+let shareFile = null;
 
 // 니트 실 색깔 (base: 바탕 / shade: 코 사이 그림자 / accent: 흰 무늬 / band: 초록 띠)
 const KNIT = { base: '#b3122e', shade: '#6e0a1b', accent: '#f6efe4', band: '#1f5a3a' };
@@ -627,6 +630,13 @@ frameButtons.forEach(btn => {
 // =====================================================
 //  결과 만들기
 // =====================================================
+function canvasToFile(canvas, name) {
+  return new Promise(resolve => {
+    canvas.toBlob(blob => {
+      resolve(new File([blob], name, {type: 'image/png'}));
+    }, 'image/png');
+  });
+}
 async function showResult() {
   await loadFonts();
   const canvas = FRAMES[currentFrame](photos, currentLayout);
@@ -637,6 +647,10 @@ async function showResult() {
   downloadBtn.download = `christmas-${currentFrame}-${currentLayout}-${Date.now()}.png`;
   result.classList.remove('hidden');
   resultHint.classList.add('hidden');
+
+  shareFile = await canvasToFile(canvas, downloadBtn.download);
+  const canShare = navigator.canShare && navigator.canShare({ files: [shareFile]});
+  shareBtn.classList.toggle('hidden', !canShare);
 }
 
 // =====================================================
@@ -800,6 +814,19 @@ function startSnow() {
   requestAnimationFrame(drawSnow);
 }
 
+//공유 버튼 → 폰의 공유창 띄우기(카톡, 인스타그램 등 선택)
+async function shareResult() {
+  if (!shareFile) return;
+  try{
+    await navigator.share({ files:  [shareFile]});
+  } catch (err) {
+    //사용자가 공유창을 닫으면 AbortError → 무시
+    if(err.name != 'AbortError') {
+      alert('공유하지 못했어요: ' + err.name);
+    }
+  }
+}
+
 // =====================================================
 //  시작
 // =====================================================
@@ -807,6 +834,7 @@ curtain.addEventListener('click', enterBooth);
 backBtn.addEventListener('click', leaveBooth);
 shootBtn.addEventListener('click', shootFour);
 retryBtn.addEventListener('click', startCamera);
+shareBtn.addEventListener('click', shareResult);
 
 entryBg = makeKnitTile(false);
 shootBg = makeKnitTile(true);

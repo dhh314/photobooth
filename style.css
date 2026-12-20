@@ -569,3 +569,9 @@ body[data-filter="vintage"] .slot img {
   .slot { width: 22vw; }
   .tablet { padding: 22px 12px 12px; border-radius: 24px; }
 }
+
+.share-btn {
+  border: none;
+  font-family: inherit;
+  background: var(--green);
+}
