@@ -1,0 +1,407 @@
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background-color: #6e0a1b;      /* 니트 배경이 그려지기 전 임시 색 (JS가 니트로 바꿔요) */
+  font-family: 'Playfair Display', 'Malgun Gothic', serif;
+  color: #3b2414;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 32px 16px;
+}
+
+/* 눈 캔버스: 화면에 고정, 클릭은 통과 */
+#snow {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.page {
+  position: relative;
+  z-index: 1;                      /* 눈보다 앞에 */
+  display: flex;
+  flex-wrap: wrap;                 /* 화면이 좁으면 아래로 내려가기 */
+  justify-content: center;
+  align-items: flex-start;
+  gap: 32px;
+}
+
+/* =========================
+   나무 포토부스
+   ========================= */
+.booth {
+  width: 560px;
+  max-width: 92vw;
+  padding: 22px 22px 26px;
+  border-radius: 22px;
+  background: linear-gradient(160deg, #b98149, #8a5a2e 55%, #6e4522);   /* 나무 색 */
+  box-shadow:
+    inset 0 0 0 6px #5a3818,       /* 안쪽 진한 테두리 */
+    inset 0 0 0 9px #c99a62,       /* 안쪽 밝은 테두리 */
+    0 20px 50px rgba(0, 0, 0, 0.45);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+}
+
+/* 간판 */
+.booth-sign {
+  width: 100%;
+  background: #fbf6ec;
+  border-radius: 10px;
+  text-align: center;
+  font-family: 'Pinyon Script', cursive;
+  font-size: 58px;
+  line-height: 1.4;
+  color: #3b2414;
+  box-shadow: inset 0 0 0 3px #d9c7a5, 0 3px 0 #5a3818;
+}
+
+/* 전구 */
+.bulbs {
+  width: 92%;
+  display: flex;
+  justify-content: space-between;
+}
+
+.bulbs span {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #ffe7a3;
+  box-shadow: 0 0 10px 3px rgba(255, 214, 120, 0.8);
+  animation: twinkle 1.2s infinite alternate;
+}
+
+.bulbs span:nth-child(even) {
+  animation-delay: 0.6s;           /* 짝수 전구는 엇갈려 깜빡 */
+}
+
+@keyframes twinkle {
+  from { opacity: 1; }
+  to   { opacity: 0.45; }
+}
+
+/* 부스 안쪽 */
+.booth-inside {
+  width: 100%;
+  background: #2b1a0e;
+  border-radius: 10px;
+  padding: 10px;
+  box-shadow: inset 0 0 20px rgba(0, 0, 0, 0.8);
+}
+
+/* 커튼과 카메라를 겹치기 위한 무대 */
+.stage {
+  position: relative;
+}
+
+.camera-wrap {
+  position: relative;
+  overflow: hidden;
+  border-radius: 6px;
+  border: 6px solid #fbf6ec;
+  aspect-ratio: 4 / 3;             /* 카메라가 켜지기 전에도 크기 유지 + 네컷 칸과 같은 비율 */
+  background: #1a0f08;
+}
+
+.camera-wrap video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;               /* 4:3 칸에 꽉 차게 (가운데 기준) */
+  display: block;
+  transform: scaleX(-1);           /* 거울 모드 */
+}
+
+/* 카메라 실패 안내 */
+.camera-msg {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 24px;
+  text-align: center;
+  background: #1a0f08;
+  color: #fbf6ec;
+  font-family: 'Malgun Gothic', sans-serif;
+  font-size: 15px;
+  line-height: 1.6;
+  white-space: pre-line;           /* \n 줄바꿈 표시 */
+}
+
+.retry-btn {
+  font-family: inherit;
+  font-size: 15px;
+  padding: 8px 20px;
+  border: 2px solid #fbf6ec;
+  border-radius: 999px;
+  background: transparent;
+  color: #fbf6ec;
+  cursor: pointer;
+}
+
+/* =========================
+   커튼
+   ========================= */
+.curtain {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  cursor: pointer;
+}
+
+/* 커튼 봉 (열린 뒤에도 남아 있음) */
+.curtain::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 16px;
+  z-index: 3;
+  border-radius: 4px;
+  background: linear-gradient(#e2c07a, #9c7a3a);
+  box-shadow: 0 3px 6px rgba(0, 0, 0, 0.4);
+}
+
+/* 커튼 천: 세로 주름을 그라디언트 반복으로 표현 */
+.curtain-left,
+.curtain-right {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 50.5%;
+  background: repeating-linear-gradient(90deg, #7d0a1d 0px, #c8183c 12px, #7d0a1d 24px);
+  box-shadow: inset 0 -40px 50px rgba(0, 0, 0, 0.35);
+  transition: transform 1.2s cubic-bezier(0.7, 0, 0.3, 1);
+}
+
+.curtain-left {
+  left: 0;
+  transform-origin: left;          /* 왼쪽 끝을 기준으로 줄어듦 */
+}
+
+.curtain-right {
+  right: 0;
+  transform-origin: right;
+}
+
+/* 열리면: 양옆으로 모이기 */
+.curtain.open {
+  pointer-events: none;            /* 열린 뒤엔 클릭 통과 */
+}
+
+.curtain.open .curtain-left,
+.curtain.open .curtain-right {
+  transform: scaleX(0.08);
+}
+
+/* 들어가기 버튼 + 안내 문구 */
+.enter-btn,
+.enter-hint {
+  position: relative;
+  z-index: 2;                      /* 커튼 천보다 앞에 */
+  transition: opacity 0.3s;
+}
+
+.enter-btn {
+  font-family: 'Malgun Gothic', sans-serif;
+  font-size: 22px;
+  font-weight: bold;
+  color: #fbf6ec;
+  background: #b3122e;
+  border: 3px solid #e2c07a;
+  border-radius: 999px;
+  padding: 10px 36px;
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+}
+
+.enter-hint {
+  margin: 0;
+  font-family: 'Malgun Gothic', sans-serif;
+  font-size: 13px;
+  color: #fbf6ec;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6);
+}
+
+.curtain.open .enter-btn,
+.curtain.open .enter-hint {
+  opacity: 0;
+}
+
+#countdown {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 130px;
+  font-weight: 700;
+  color: #fbf6ec;
+  text-shadow: 0 0 24px rgba(0, 0, 0, 0.6);
+  pointer-events: none;
+  transition: background 0.15s;
+}
+
+#countdown.flash {
+  background: white;
+}
+
+/* 체크무늬 바닥 */
+.checker {
+  height: 34px;
+  margin-top: 10px;
+  border-radius: 4px;
+  background: repeating-conic-gradient(#111 0 25%, #f4f0e6 0 50%) 0 0 / 34px 34px;
+}
+
+/* 촬영 버튼 */
+.shoot-btn {
+  font-family: inherit;
+  font-size: 20px;
+  font-weight: 700;
+  color: #fbf6ec;
+  background: #b3122e;
+  border: 3px solid #fbf6ec;
+  border-radius: 999px;
+  padding: 10px 30px;
+  cursor: pointer;
+  box-shadow: 0 4px 0 #6e0a1b;
+}
+
+.shoot-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+/* =========================
+   필터 미리보기 (카메라 화면 + 작은 사진)
+   body의 data-filter 값에 따라 바뀌어요
+   ========================= */
+body[data-filter="bw"] .camera-wrap video,
+body[data-filter="bw"] #thumbs img {
+  filter: grayscale(1) contrast(1.15);
+}
+
+body[data-filter="vintage"] .camera-wrap video,
+body[data-filter="vintage"] #thumbs img {
+  filter: grayscale(1) sepia(0.6) contrast(1.15);   /* 네컷 결과의 빈티지와 비슷하게 */
+}
+
+/* =========================
+   오른쪽 패널
+   ========================= */
+.panel {
+  width: 300px;
+  max-width: 92vw;
+  background: rgba(251, 246, 236, 0.96);
+  border-radius: 18px;
+  padding: 20px;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.35);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.panel h2 {
+  margin: 6px 0 0;
+  font-size: 15px;
+  letter-spacing: 3px;
+  color: #1f4a33;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.chip {
+  font-family: 'Malgun Gothic', sans-serif;
+  font-size: 14px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: 2px solid #d9c7a5;
+  background: white;
+  color: #3b2414;
+  cursor: pointer;
+}
+
+.chip.active {
+  border-color: #1f4a33;
+  background: #1f4a33;
+  color: #fbf6ec;
+}
+
+/* 색 버튼 앞에 동그란 색 견본 */
+.chip.swatch::before {
+  content: '';
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  margin-right: 6px;
+  vertical-align: -1px;
+  border-radius: 50%;
+  border: 1px solid rgba(0, 0, 0, 0.25);
+  background: var(--c);
+}
+
+#thumbs {
+  display: flex;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+#thumbs img {
+  flex: 1;
+  width: 0;                        /* 4장이 똑같은 너비로 나눠 갖기 */
+  border-radius: 4px;
+  border: 2px solid white;
+}
+
+#result {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  margin-top: 6px;
+}
+
+#stripImg {
+  width: 170px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+
+.save-btn {
+  font-family: 'Malgun Gothic', sans-serif;
+  background: #b3122e;
+  color: #fbf6ec;
+  text-decoration: none;
+  font-size: 16px;
+  font-weight: bold;
+  padding: 10px 24px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.hidden {
+  display: none !important;
+}

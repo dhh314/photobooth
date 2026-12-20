@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>크리스마스 포토부스</title>
+
+  <!-- 글씨체: Pinyon Script(간판 필기체), Playfair Display(빈티지 세리프) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Pinyon+Script&family=Playfair+Display:wght@400;700&display=swap" rel="stylesheet">
+
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <!-- 눈 내리는 효과 (화면 전체, 맨 뒤) -->
+  <canvas id="snow"></canvas>
+
+  <div class="page">
+
+    <!-- ===== 왼쪽: 나무 포토부스 ===== -->
+    <main class="booth">
+      <div class="booth-sign">Photobooth</div>
+
+      <!-- 반짝이는 전구 -->
+      <div class="bulbs">
+        <span></span><span></span><span></span><span></span><span></span>
+        <span></span><span></span><span></span><span></span>
+      </div>
+
+      <div class="booth-inside">
+        <div class="stage">
+          <div class="camera-wrap">
+            <video id="camera" autoplay playsinline muted></video>
+            <div id="countdown"></div>
+
+            <!-- 카메라를 못 켰을 때 안내 (처음엔 숨김) -->
+            <div id="cameraMsg" class="camera-msg hidden">
+              <p id="cameraMsgText"></p>
+              <button id="retryBtn" class="retry-btn">다시 시도</button>
+            </div>
+          </div>
+
+          <!-- 시작 화면: 빨간 커튼 (누르면 열림) -->
+          <div id="curtain" class="curtain">
+            <div class="curtain-left"></div>
+            <div class="curtain-right"></div>
+            <button class="enter-btn">들어가기</button>
+            <p class="enter-hint">버튼을 누르면 커튼이 열려요</p>
+          </div>
+        </div>
+        <div class="checker"></div>   <!-- 체크무늬 바닥 -->
+      </div>
+
+      <!-- 커튼을 열고 카메라가 켜지기 전까지는 비활성화 -->
+      <button id="shootBtn" class="shoot-btn" disabled>📸 4컷 찍기</button>
+    </main>
+
+    <!-- ===== 오른쪽: 옵션 + 결과 ===== -->
+    <aside class="panel">
+      <h2>FRAME</h2>
+      <div class="chips">
+        <button class="chip swatch active" data-theme="red"   style="--c:#b3122e">레드</button>
+        <button class="chip swatch"        data-theme="green" style="--c:#1f5a3a">그린</button>
+        <button class="chip swatch"        data-theme="cream" style="--c:#ece2cf">크림</button>
+        <button class="chip swatch"        data-theme="navy"  style="--c:#1d2a48">네이비</button>
+      </div>
+
+      <h2>FILTER</h2>
+      <div class="chips">
+        <button class="chip"        data-filter="color">컬러</button>
+        <button class="chip active" data-filter="bw">흑백</button>
+        <button class="chip"        data-filter="vintage">빈티지</button>
+      </div>
+
+      <div id="thumbs"></div>
+
+      <div id="result" class="hidden">
+        <img id="stripImg" alt="완성된 네컷">
+        <a id="downloadBtn" class="save-btn">💾 저장하기</a>
+      </div>
+    </aside>
+
+  </div>
+
+  <script src="script.js"></script>
+</body>
+</html>
